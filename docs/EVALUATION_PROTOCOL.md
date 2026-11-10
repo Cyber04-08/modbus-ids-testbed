@@ -310,3 +310,40 @@ separate attack sessions from the attack-free validation session.
 This matches Section 4: catching these attacks needs plant-aware, stateful
 logic (sender identity, per-connection replay/transaction state), not a stock
 signature set. Output in `data/grfics/harder/nids/` (gitignored).
+
+## 9. Week 12: ten plant sessions, and where the plant false alarms come from
+
+**Ten sessions.** Six more sessions of the original GRFICSv2 attacks
+(`attack_test5`-`10`, captured with `tools/grfics_capture.sh base 5 10`), so
+`detectors/grfics_eval.py` now scores ten (`--first4` reproduces the Week 8
+four-session result). 120 attack / 24,650 benign requests: one-class SVM
+P 0.982, recall 0.917 (Wilson 0.853-0.954), F1 0.948, 2 false alarms
+(FPR 95% CI 0-0.03%); rule-based F1 0.909; Isolation Forest 0.286. Recall is
+identical in every session; both false alarms are in the new sessions.
+
+**False alarms above the 0.5 % target (Section 8).** Six fresh attack-free
+3-minute sessions (`data/grfics/drift/normal_01`-`06`, captured 60 s apart with
+the host idle; `grfics_capture.sh normal 6 60`), scored by
+`detectors/grfics_drift.py`:
+
+- The calibrated rate holds on attack-free traffic: 0.06-0.39 % on D1-D6
+  (0.17 % pooled), all under 0.5 %. Slow drift is not the explanation.
+- False alarms come in bursts that hit all six remote-IO devices at once
+  (median 6 devices per burst): a pause in the PLC's polling cycle (median
+  gap before a false alarm 305 ms against 53 ms normally) makes the next
+  request to every device look late. The rate is the burst frequency: 1.2/min
+  on D1-D6, 2.3/min on the validation session, 3.7/min during the 14-second
+  harder-attack recordings (0.79 % FPR there; few bursts per short session, so
+  per-session rates are 0 or 1-2 %). Why bursts are more frequent during attack
+  recordings is not resolved (load from the attack on the sensor/host, or on
+  the PLC, are both possible).
+- More training data (train + D1 + D2) or pooled calibration (highest 0.5 %
+  threshold over val and D3) change nothing: held-out D4-D6 FPR 0.18-0.19 %.
+- **Burst filter** (`grfics_drift.burst_filter`, label-free): drop an alarm if,
+  within 1 s, the same source alarmed on >= 4 distinct devices. Held-out D4-D6
+  FPR 0.19 % -> 0.01 %; harder-session benign FPR 0.79 % -> 0.00 %; recall
+  unchanged (original attacks 110/120, 0.3 s replay 100/100, paced 0/100).
+  Caveat: the 1 s / 4-device settings were chosen after seeing these bursts,
+  so this is a promising post-hoc fix, not yet an untouched test; it would also
+  hide an attack that alarms on four or more devices at once, or one sent with
+  the PLC's address during a pause.
