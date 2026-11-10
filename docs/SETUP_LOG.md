@@ -923,3 +923,15 @@ Tests: `tests/test_generalization.py` and `tests/test_harder_attacks.py`
   sessions 01-02 and was killed mid-capture (one 0-byte pcap). All 10 sessions
   were then recaptured in one clean pass; check edits applied before starting
   a long capture.
+
+## Week 12 - ten GRFICSv2 sessions; plant false-alarm bursts
+
+- `tools/grfics_capture.sh` (run as root on `ids-sensor`): `base FIRST LAST`
+  captures original-attack sessions to `data/grfics/attack_testN.pcap`;
+  `normal N GAP` captures N attack-free 3-minute sessions to `data/grfics/drift/`.
+- After a boot the sensor sits at its login screen and guest control fails
+  until a user logs in (keystrokes via `VBoxManage controlvm ... keyboardputstring`).
+- Kept the host idle during the attack-free captures (timing features are
+  load-sensitive). Session D5 still contains a 0.9 s plant-wide pause.
+- Results and method: `docs/EVALUATION_PROTOCOL.md` section 9. Tests:
+  `tests/test_grfics_week12.py` (suite 238).

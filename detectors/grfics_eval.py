@@ -37,6 +37,7 @@ from features import load_requests                 # noqa: E402
 from ml_anomaly import MLAnomalyDetector           # noqa: E402
 from ocsvm import OneClassSVMDetector              # noqa: E402
 from evaluate import quality_metrics, ratio        # noqa: E402
+from multi_run import wilson                       # noqa: E402
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "grfics"
 ATTACKER_IP = "192.168.95.50"
@@ -95,7 +96,13 @@ def score(name, pred, df):
 def main() -> None:
     train = load_grfics(str(DATA / "normal_train.csv"))
     tune = label(load_grfics(str(DATA / "attack_tune.csv")))
-    tests = [label(load_grfics(str(DATA / f"attack_test{i}.csv"))) for i in range(1, 5)]
+    # Every attack_test<N>.csv is an independent session (1-4 captured in
+    # Week 8, 5-10 in Week 12); sorted numerically.
+    files = sorted(DATA.glob("attack_test[0-9]*.csv"),
+                   key=lambda p: int(p.stem.removeprefix("attack_test")))
+    if "--first4" in sys.argv:          # reproduce the original 4-session result
+        files = files[:4]
+    tests = [label(load_grfics(str(f))) for f in files]
 
     n_atk = sum(int(t["is_attack"].sum()) for t in tests)
     n_ben = sum(int((t["scored"] & (t["is_attack"] == 0)).sum()) for t in tests)
@@ -123,6 +130,9 @@ def main() -> None:
         p, r = ratio(tp, tp + fp), ratio(tp, tp + fn)
         f1, fpr = ratio(2 * tp, 2 * tp + fp + fn), ratio(fp, fp + tn)
         print(f"{name:<26}{p:>10.3f}{r:>8.3f}{f1:>7.3f}{fpr:>7.3f}{tp:>5}{fp:>5}{fn:>5}")
+        rlo, rhi = wilson(tp, tp + fn)
+        flo, fhi = wilson(fp, fp + tn)
+        print(f"{'':<26}recall 95% CI [{rlo:.3f}, {rhi:.3f}]   FPR 95% CI [{flo:.4f}, {fhi:.4f}]")
 
     # Per-label recall, to show which attacks each detector catches.
     print("\nper-attack-type recall (one-class SVM):")
