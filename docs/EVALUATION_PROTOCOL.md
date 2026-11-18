@@ -347,3 +347,51 @@ the host idle; `grfics_capture.sh normal 6 60`), scored by
   so this is a promising post-hoc fix, not yet an untouched test; it would also
   hide an attack that alarms on four or more devices at once, or one sent with
   the PLC's address during a pause.
+
+## 10. Week 13: untouched test of the burst filter (pre-registered)
+
+Written and committed BEFORE any Week 13 data was captured, so the settings and
+the predictions below cannot be adjusted after seeing results.
+
+**What is being tested.** The burst filter from section 9
+(`grfics_drift.burst_filter`) was chosen after the bursts were seen, so its
+Week 12 numbers are post-hoc. Week 13 asks whether it holds on recordings it
+has never seen. Nothing is tuned: detector = set-up A of section 9 (one-class
+SVM, nu 0.05, trained on `normal_train.csv`, 0.5 % label-free threshold from
+`harder/normal_val.csv`); filter = 1 s window, 4 distinct devices, same source.
+
+**Fresh recordings (all in `data/grfics/week13/`, new files, none used before):**
+
+| set | sessions | how captured |
+|---|---|---|
+| F: attack-free | 6 x 3 min, 60 s apart, host idle | `grfics_week13_capture.sh normal` |
+| O: original attacks | 10 | `grfics_week13_capture.sh base` (`grfics_attack.py`) |
+| H: 0.3 s txid replay + injection | 10, seeds 2001-2010 | `grfics_week13_capture.sh harder` |
+| P: PLC-paced replay + injection | 10, seeds 2001-2010 | `grfics_week13_capture.sh paced` |
+| W: wide attack (see below) | 10, seeds 3001-3010 | `grfics_week13_capture.sh wide` |
+| L: load check (attack-free, 3 min) | 3 CPU-load + 3 sensor-traffic | `grfics_week13_capture.sh load` |
+
+**Wide attack (W), the filter's known blind spot.** The filter drops an alarm
+when one source alarms on >= 4 devices within 1 s. An attacker that writes an
+extreme value to the actuator register of all six remote-IO devices inside one
+second looks exactly like a plant-wide pause to it. `tools/grfics_wide_attack.py`
+does this 5 times per session. Ground truth is by source IP (all frames from the
+sensor address are attack).
+
+**Predictions (stated in advance):**
+
+1. F: unfiltered FPR 0.1-0.4 % per session (as in Week 12); filtered pooled
+   FPR <= 0.05 %.
+2. O/H/P: filtering changes attack recall by no more than one request per set
+   (expected O 110/120, H 100/100, P 0/100 as in Week 12).
+3. W: the filter HIDES the wide attack (recall with the filter far below recall
+   without it). If so, a restriction of the filter to known senders (the PLC and
+   the HMI; unknown sources are never filtered) is the obvious fix; it is tested
+   afterwards and labelled post-hoc, because it was designed after seeing W.
+4. L: no prediction (exploratory). Question left open in section 9: are bursts
+   more frequent during attack recordings because of load on the sensor host
+   or because of traffic from it?
+
+**Decision rule.** The filter is called "validated" only if 1 and 2 hold on
+fresh data with unchanged settings. Any prediction that fails is reported as
+failed. All numbers come from `detectors/grfics_week13.py`.
