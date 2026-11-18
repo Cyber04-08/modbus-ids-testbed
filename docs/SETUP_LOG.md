@@ -969,3 +969,28 @@ Tests: `tests/test_generalization.py` and `tests/test_harder_attacks.py`
   feature and normal coil writes (0 / 65280) stop it bounding a register value. A
   register-only model bounds out-of-range values but not an in-band unauthorized
   write - the floor that needs authentication. Tests `tests/test_adaptive_evasion.py`.
+
+## Week 14 - external validation on CIC Modbus 2023
+
+- Dataset: CIC Modbus 2023 (UNB, Boakye-Boateng et al., PST 2023), 3.5 GB of
+  Modbus/TCP pcaps + attack logs; downloaded to ~/Downloads, extracted to
+  ~/Downloads/cic_modbus_2023 (untrusted: isolated dir, scripts run from the repo
+  with dataset paths as arguments). Raw pcaps NOT committed.
+- `tools/cic_to_csv.py`: tshark (Wireshark on the host) -> our per-request CSV
+  schema. frame.time_epoch is UTC, so it aligns with the UTC attack logs directly
+  (the dataset's ADT note only affects human-readable pcap times). ~5 s per 100 MB
+  chunk; pure-Python pcap_to_csv.py was too slow for 100 MB chunks.
+- `detectors/cic_eval.py`: train OC-SVM on CIC benign, label-free 0.5 % threshold on
+  a separate benign capture, label the attack capture from the logs by
+  (txid, target, <=2 s) with merge_asof. Scenario compromised-SCADA -> IED1B
+  (target .5). Result: OC-SVM recall replay 0.83 / injection 0.96 / brute 1.00, FPR
+  0.5 % on held-out benign; rule-based content rules do not port (0 recall, misfire
+  on CIC benign writes). EVALUATION_PROTOCOL.md section 12.
+- Gotchas: (1) a key join on Modbus transaction id is a cross product (brute-force
+  log has 318k rows, txids reused) -> merge_asof by txid, nearest time. (2) OneClassSVM
+  training is superlinear; CIC benign has >200k requests, so training is capped at
+  4000 (all writes kept, reads sampled). (3) the attack capture's unlabeled traffic
+  is NOT benign (six other CIC attack classes unlabeled here), so the clean FPR is a
+  separate benign capture, not the attack capture. (4) `/c/...` MSYS paths work as
+  argv (auto-converted) but not inside Python string literals - pass C:/... there.
+- Tests: `tests/test_cic_eval.py` (logic only; pcaps not in repo). Suite 261.
