@@ -954,3 +954,18 @@ Tests: `tests/test_generalization.py` and `tests/test_harder_attacks.py`
   a console login (`keyboardputstring` kali/kali) before guestcontrol works;
   Start-Process with a quoted command line mangles guestcontrol arguments
   (use `run_in_background` instead).
+
+## Week 14 - white-box adaptive attacker
+
+- `attacks/adaptive_evasion.py`: offline white-box search against the reported
+  OC-SVM (base and context) for an evasive FC6 setpoint write; results in
+  EVALUATION_PROTOCOL.md section 11, `data/adaptive_evasion.csv`. Additive: does
+  not touch the main pipeline, official OC-SVM F1 0.963 unchanged.
+- Key realism point: the stealthy write cadence is the normal WRITE inter-arrival
+  (~0.001 s, a write follows its poll), not the ~0.9 s poll cadence (median over all
+  requests). Pacing a write at the poll cadence is flagged on timing alone; this was
+  a real bug in the first draft and is why `stealthy_write_gap` exists.
+- Finding: the reported SVMs are evaded one-shot because value0 is their only value
+  feature and normal coil writes (0 / 65280) stop it bounding a register value. A
+  register-only model bounds out-of-range values but not an in-band unauthorized
+  write - the floor that needs authentication. Tests `tests/test_adaptive_evasion.py`.

@@ -447,3 +447,63 @@ no other session.
   for authentication (section 7).
 - *Sample sizes.* Six attack-free sessions (18.5 min), 10 sessions per attack set.
   The wide attack is one design (extreme value, six devices, 20 ms apart).
+
+## 11. Week 14: a white-box adaptive attacker (`attacks/adaptive_evasion.py`)
+
+Every attack in sections 1-10 was fixed in advance; the attacker did not know the
+detector. This section gives the attacker that knowledge and asks whether the
+detectors still hold. It holds the exact reported one-class SVM (base and context
+feature sets, trained on `baseline_capture.csv`, threshold = best F1 on
+`tuning_labeled.csv`) and searches the parameters an attacker on the wire controls
+for an FC6 write to the pump-setpoint register: the written value, the inter-arrival
+on its own connection, the transaction-id step, and the count. `src_ip` is not a
+content knob (the sender-identity rule reads it and no value/timing choice changes
+it), so identity is treated separately. No packets are sent; this is the offline
+search that explains the live in-band result of section 6 (the mimic injection).
+
+**One calibration point matters: the stealthy write cadence.** A normal operator
+write follows its level poll on the same connection within about 1 ms, not at the
+~0.9 s poll cadence. An attacker who paces writes at the poll cadence is flagged on
+timing alone; at the write cadence (`stealthy_write_gap`, ~0.001 s) the write's
+timing is normal. The search uses the write cadence.
+
+**Results (scored by the script; the reported OC-SVM result is unchanged, this is
+additive).**
+
+1. *The reported SVMs are evaded by a single write, even to an out-of-range
+   setpoint.* 43,069 of 65,536 setpoint values evade the base SVM one-shot, and all
+   65,536 evade the context SVM; an out-of-range setpoint (300, against an operating
+   band of 20-90) evades both. Cause: `value0` is the only value feature, and normal
+   coil writes carry `value0` 0 or 65280 (OFF/ON), so the model cannot bound a
+   register value once timing and transaction-id are matched. This is a weakness of
+   the as-built feature set, found by giving the attacker the model.
+
+2. *A better-featured model bounds out-of-range values, but not an in-band write.*
+   A context SVM trained on register traffic only (`register_only`, so `value0` stays
+   meaningful) catches the out-of-range setpoint one-shot, and gradual drift cannot
+   cross it: `value0` itself is a wall, so the drift stalls at the top of the
+   operating band (~83). But an in-band unauthorized setpoint (88, inside 20-90)
+   still evades it: on every content and timing feature it is a normal operator
+   write.
+
+3. *Summary* (can the attacker land the write with every frame below the threshold):
+
+   | detector | out-of-range 300 | in-band 88 |
+   |---|---|---|
+   | base SVM (reported) | evades | evades |
+   | context SVM (reported) | evades | evades |
+   | context SVM, register-only | caught | **evades** |
+   | sender identity, separate host | caught | caught |
+   | sender identity, spoofed operator IP | evades | evades |
+
+**Reading.** The reported statistical detectors fall to a single white-box write
+because their value feature cannot bound a setpoint; cleaning the feature bounds
+out-of-range values but leaves the in-band unauthorized write, which no passive
+content, timing or statistical detector can separate from a legitimate operator
+write. Sender identity is the only content-robust control, and it falls to source-IP
+spoofing (section 8.1), so authentication (section 7) is the only control that holds
+against an adaptive attacker. This is the same floor the live mimic injection hit in
+section 6, now shown to be fundamental rather than a limit of one hand-made attack.
+The in-band evasion is confirmed end-to-end there; this section explains why.
+
+Tests: `tests/test_adaptive_evasion.py` (suite 255).
