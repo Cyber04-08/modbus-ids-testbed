@@ -935,3 +935,22 @@ Tests: `tests/test_generalization.py` and `tests/test_harder_attacks.py`
   load-sensitive). Session D5 still contains a 0.9 s plant-wide pause.
 - Results and method: `docs/EVALUATION_PROTOCOL.md` section 9. Tests:
   `tests/test_grfics_week12.py` (suite 238).
+
+## Week 13 - untouched test of the burst filter
+
+- Plan and predictions committed first (`docs/EVALUATION_PROTOCOL.md` section 10,
+  commit 48c1ce9), then 52 fresh sessions captured into `data/grfics/week13/`
+  (gitignored) with `tools/grfics_week13_capture.sh` (new directory: no old
+  session touched). New attack: `tools/grfics_wide_attack.py`. Scoring:
+  `detectors/grfics_week13.py [--convert]` (about 3 min); tests
+  `tests/test_grfics_week13.py` (suite 249).
+- Faults found and handled (details in section 10): the sensor lost 192.168.95.50
+  mid-run, so base attacks 02-10 left from the NAT address (recaptured; the
+  script now re-adds the address before every session and checks each pcap for
+  sensor packets); a bare `wait` in the CPU-load helper also waited for tcpdump
+  and hung the load phase (use `wait $P1 $P2`); one session has a 435 s stall.
+- Reminders: `pkill -f` on the sensor kills the guestcontrol shell that contains
+  the pattern (use `[g]rfics`); `--type headless` VMs are fine, the sensor needs
+  a console login (`keyboardputstring` kali/kali) before guestcontrol works;
+  Start-Process with a quoted command line mangles guestcontrol arguments
+  (use `run_in_background` instead).

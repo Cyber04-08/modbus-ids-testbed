@@ -395,3 +395,55 @@ sensor address are attack).
 **Decision rule.** The filter is called "validated" only if 1 and 2 hold on
 fresh data with unchanged settings. Any prediction that fails is reported as
 failed. All numbers come from `detectors/grfics_week13.py`.
+
+### Results (scored by `detectors/grfics_week13.py`; settings and predictions above were not changed)
+
+**Two capture faults, both logged.** (a) The first original-attack set (O) was
+void: the sensor's plant address vanished during session 01, so sessions 02-10
+left from the NAT address and never reached the plant (no attacker frames in
+their pcaps). Those files are kept in `week13/failed_base/`, not scored, and the
+set was re-recorded after `grfics_week13_capture.sh` was changed to re-assert
+the address before every session and to warn when a session has no sensor
+packets; all ten new sessions carry 34 sensor packets. The recapture was
+triggered by the capture log, but the first-pass O numbers had already been
+seen. (b) `load_cpu_3` has a 435 s silence 178 s in (the sensor VM stalled); the
+session is cut at its first gap longer than 5 s (`trim_at_gap`), which affects
+no other session.
+
+| prediction | result | verdict |
+|---|---|---|
+| 1. F, filtered pooled FPR <= 0.05 % | unfiltered 151 / 220,416 = 0.069 % (95 % CI 0.058-0.080); filtered 16 = **0.007 %** (0.005-0.012); every session's unfiltered rate <= 0.14 % | holds |
+| 2. recall unchanged by the filter (<= 1 request) | O 110/120 -> 110/120; H replay 100/100 -> 100/100; P replay 0/100 -> 0/100; mimic injections 0/50 and 0/50 both ways; benign FPR in attack sessions <= 0.01 % | holds |
+| 3. W: filter hides the wide attack | unfiltered 240/300 (80 %: all but the first write on each fresh connection, which has no earlier request to time against); filtered **0/300** (95 % CI 0-1.3 %) | holds |
+| 4. L: exploratory | see below | n/a |
+
+**Reading the results.**
+
+- *The filter is validated on fresh recordings, with a smaller gain than in
+  Week 12.* Settings were never changed. The fresh attack-free sessions were
+  calmer (0.7 bursts/min against 1.2), so the unfiltered rate was already far
+  under the 0.5 % target (0.07 % against 0.17 %). The filter removed 135 of 151
+  alarms (89 %); the 16 that remain are isolated single alarms, not bursts.
+- *The Week 12 observation that bursts are more frequent during attack
+  recordings did not reproduce.* On 40 fresh attack recordings (O, H, P, W: 11.3
+  min of plant traffic) there was 1 burst (0.1/min) and benign FPR was 0.00-0.01 %,
+  against 3.7/min and 0.79 % in Week 12. Neither sensor CPU load (0.1/min,
+  9.2 min) nor harmless traffic from the sensor (0.3/min, 9.3 min) raised the
+  burst rate above idle (0.7/min, 18.5 min). Counts are small (1-3 bursts per
+  condition), so these are not significant differences; what they do show is
+  that load and sensor traffic are not the cause. The plant's burst rate has
+  ranged from 0.1 to 2.3/min across recording days, so the Week 12 attack
+  recordings were most likely a bursty stretch of the plant itself. Not proven.
+- *The filter's blind spot is real.* A source that writes to all six devices
+  inside one second is treated as a plant pause and every alarm is dropped
+  (240/300 -> 0/300). **Post-hoc variant** (designed after seeing W):
+  `grfics_week13.burst_filter_known` applies the filter only to alarms from known
+  senders (the PLC .95.2 and the HMI .90.5). It keeps all 240 alarms on the wide
+  attack from the sensor's address and leaves attack-free FPR unchanged (16
+  alarms), so it costs nothing measured here. It does not help against an
+  attacker using the PLC's own address (modelled by rewriting the source IP, as
+  in section 8): that case is hidden by both filters (0/300), and no passive
+  detector separates it from the PLC anyway (section 8.2), so it is another case
+  for authentication (section 7).
+- *Sample sizes.* Six attack-free sessions (18.5 min), 10 sessions per attack set.
+  The wide attack is one design (extreme value, six devices, 20 ms apart).
