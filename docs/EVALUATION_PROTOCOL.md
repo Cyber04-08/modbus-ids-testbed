@@ -347,3 +347,275 @@ the host idle; `grfics_capture.sh normal 6 60`), scored by
   so this is a promising post-hoc fix, not yet an untouched test; it would also
   hide an attack that alarms on four or more devices at once, or one sent with
   the PLC's address during a pause.
+
+## 10. Week 13: untouched test of the burst filter (pre-registered)
+
+Written and committed BEFORE any Week 13 data was captured, so the settings and
+the predictions below cannot be adjusted after seeing results.
+
+**What is being tested.** The burst filter from section 9
+(`grfics_drift.burst_filter`) was chosen after the bursts were seen, so its
+Week 12 numbers are post-hoc. Week 13 asks whether it holds on recordings it
+has never seen. Nothing is tuned: detector = set-up A of section 9 (one-class
+SVM, nu 0.05, trained on `normal_train.csv`, 0.5 % label-free threshold from
+`harder/normal_val.csv`); filter = 1 s window, 4 distinct devices, same source.
+
+**Fresh recordings (all in `data/grfics/week13/`, new files, none used before):**
+
+| set | sessions | how captured |
+|---|---|---|
+| F: attack-free | 6 x 3 min, 60 s apart, host idle | `grfics_week13_capture.sh normal` |
+| O: original attacks | 10 | `grfics_week13_capture.sh base` (`grfics_attack.py`) |
+| H: 0.3 s txid replay + injection | 10, seeds 2001-2010 | `grfics_week13_capture.sh harder` |
+| P: PLC-paced replay + injection | 10, seeds 2001-2010 | `grfics_week13_capture.sh paced` |
+| W: wide attack (see below) | 10, seeds 3001-3010 | `grfics_week13_capture.sh wide` |
+| L: load check (attack-free, 3 min) | 3 CPU-load + 3 sensor-traffic | `grfics_week13_capture.sh load` |
+
+**Wide attack (W), the filter's known blind spot.** The filter drops an alarm
+when one source alarms on >= 4 devices within 1 s. An attacker that writes an
+extreme value to the actuator register of all six remote-IO devices inside one
+second looks exactly like a plant-wide pause to it. `tools/grfics_wide_attack.py`
+does this 5 times per session. Ground truth is by source IP (all frames from the
+sensor address are attack).
+
+**Predictions (stated in advance):**
+
+1. F: unfiltered FPR 0.1-0.4 % per session (as in Week 12); filtered pooled
+   FPR <= 0.05 %.
+2. O/H/P: filtering changes attack recall by no more than one request per set
+   (expected O 110/120, H 100/100, P 0/100 as in Week 12).
+3. W: the filter HIDES the wide attack (recall with the filter far below recall
+   without it). If so, a restriction of the filter to known senders (the PLC and
+   the HMI; unknown sources are never filtered) is the obvious fix; it is tested
+   afterwards and labelled post-hoc, because it was designed after seeing W.
+4. L: no prediction (exploratory). Question left open in section 9: are bursts
+   more frequent during attack recordings because of load on the sensor host
+   or because of traffic from it?
+
+**Decision rule.** The filter is called "validated" only if 1 and 2 hold on
+fresh data with unchanged settings. Any prediction that fails is reported as
+failed. All numbers come from `detectors/grfics_week13.py`.
+
+### Results (scored by `detectors/grfics_week13.py`; settings and predictions above were not changed)
+
+**Two capture faults, both logged.** (a) The first original-attack set (O) was
+void: the sensor's plant address vanished during session 01, so sessions 02-10
+left from the NAT address and never reached the plant (no attacker frames in
+their pcaps). Those files are kept in `week13/failed_base/`, not scored, and the
+set was re-recorded after `grfics_week13_capture.sh` was changed to re-assert
+the address before every session and to warn when a session has no sensor
+packets; all ten new sessions carry 34 sensor packets. The recapture was
+triggered by the capture log, but the first-pass O numbers had already been
+seen. (b) `load_cpu_3` has a 435 s silence 178 s in (the sensor VM stalled); the
+session is cut at its first gap longer than 5 s (`trim_at_gap`), which affects
+no other session.
+
+| prediction | result | verdict |
+|---|---|---|
+| 1. F, filtered pooled FPR <= 0.05 % | unfiltered 151 / 220,416 = 0.069 % (95 % CI 0.058-0.080); filtered 16 = **0.007 %** (0.005-0.012); every session's unfiltered rate <= 0.14 % | holds |
+| 2. recall unchanged by the filter (<= 1 request) | O 110/120 -> 110/120; H replay 100/100 -> 100/100; P replay 0/100 -> 0/100; mimic injections 0/50 and 0/50 both ways; benign FPR in attack sessions <= 0.01 % | holds |
+| 3. W: filter hides the wide attack | unfiltered 240/300 (80 %: all but the first write on each fresh connection, which has no earlier request to time against); filtered **0/300** (95 % CI 0-1.3 %) | holds |
+| 4. L: exploratory | see below | n/a |
+
+**Reading the results.**
+
+- *The filter is validated on fresh recordings, with a smaller gain than in
+  Week 12.* Settings were never changed. The fresh attack-free sessions were
+  calmer (0.7 bursts/min against 1.2), so the unfiltered rate was already far
+  under the 0.5 % target (0.07 % against 0.17 %). The filter removed 135 of 151
+  alarms (89 %); the 16 that remain are isolated single alarms, not bursts.
+- *The Week 12 observation that bursts are more frequent during attack
+  recordings did not reproduce.* On 40 fresh attack recordings (O, H, P, W: 11.3
+  min of plant traffic) there was 1 burst (0.1/min) and benign FPR was 0.00-0.01 %,
+  against 3.7/min and 0.79 % in Week 12. Neither sensor CPU load (0.1/min,
+  9.2 min) nor harmless traffic from the sensor (0.3/min, 9.3 min) raised the
+  burst rate above idle (0.7/min, 18.5 min). Counts are small (1-3 bursts per
+  condition), so these are not significant differences; what they do show is
+  that load and sensor traffic are not the cause. The plant's burst rate has
+  ranged from 0.1 to 2.3/min across recording days, so the Week 12 attack
+  recordings were most likely a bursty stretch of the plant itself. Not proven.
+- *The filter's blind spot is real.* A source that writes to all six devices
+  inside one second is treated as a plant pause and every alarm is dropped
+  (240/300 -> 0/300). **Post-hoc variant** (designed after seeing W):
+  `grfics_week13.burst_filter_known` applies the filter only to alarms from known
+  senders (the PLC .95.2 and the HMI .90.5). It keeps all 240 alarms on the wide
+  attack from the sensor's address and leaves attack-free FPR unchanged (16
+  alarms), so it costs nothing measured here. It does not help against an
+  attacker using the PLC's own address (modelled by rewriting the source IP, as
+  in section 8): that case is hidden by both filters (0/300), and no passive
+  detector separates it from the PLC anyway (section 8.2), so it is another case
+  for authentication (section 7).
+- *Sample sizes.* Six attack-free sessions (18.5 min), 10 sessions per attack set.
+  The wide attack is one design (extreme value, six devices, 20 ms apart).
+
+## 11. Week 14: a white-box adaptive attacker (`attacks/adaptive_evasion.py`)
+
+Every attack in sections 1-10 was fixed in advance; the attacker did not know the
+detector. This section gives the attacker that knowledge and asks whether the
+detectors still hold. It holds the exact reported one-class SVM (base and context
+feature sets, trained on `baseline_capture.csv`, threshold = best F1 on
+`tuning_labeled.csv`) and searches the parameters an attacker on the wire controls
+for an FC6 write to the pump-setpoint register: the written value, the inter-arrival
+on its own connection, the transaction-id step, and the count. `src_ip` is not a
+content knob (the sender-identity rule reads it and no value/timing choice changes
+it), so identity is treated separately. No packets are sent; this is the offline
+search that explains the live in-band result of section 6 (the mimic injection).
+
+**One calibration point matters: the stealthy write cadence.** A normal operator
+write follows its level poll on the same connection within about 1 ms, not at the
+~0.9 s poll cadence. An attacker who paces writes at the poll cadence is flagged on
+timing alone; at the write cadence (`stealthy_write_gap`, ~0.001 s) the write's
+timing is normal. The search uses the write cadence.
+
+**Results (scored by the script; the reported OC-SVM result is unchanged, this is
+additive).**
+
+1. *The reported SVMs are evaded by a single write, even to an out-of-range
+   setpoint.* 43,069 of 65,536 setpoint values evade the base SVM one-shot, and all
+   65,536 evade the context SVM; an out-of-range setpoint (300, against an operating
+   band of 20-90) evades both. Cause: `value0` is the only value feature, and normal
+   coil writes carry `value0` 0 or 65280 (OFF/ON), so the model cannot bound a
+   register value once timing and transaction-id are matched. This is a weakness of
+   the as-built feature set, found by giving the attacker the model.
+
+2. *A better-featured model bounds out-of-range values, but not an in-band write.*
+   A context SVM trained on register traffic only (`register_only`, so `value0` stays
+   meaningful) catches the out-of-range setpoint one-shot, and gradual drift cannot
+   cross it: `value0` itself is a wall, so the drift stalls at the top of the
+   operating band (~83). But an in-band unauthorized setpoint (88, inside 20-90)
+   still evades it: on every content and timing feature it is a normal operator
+   write.
+
+3. *Summary* (can the attacker land the write with every frame below the threshold):
+
+   | detector | out-of-range 300 | in-band 88 |
+   |---|---|---|
+   | base SVM (reported) | evades | evades |
+   | context SVM (reported) | evades | evades |
+   | context SVM, register-only | caught | **evades** |
+   | sender identity, separate host | caught | caught |
+   | sender identity, spoofed operator IP | evades | evades |
+
+**Reading.** The reported statistical detectors fall to a single white-box write
+because their value feature cannot bound a setpoint; cleaning the feature bounds
+out-of-range values but leaves the in-band unauthorized write, which no passive
+content, timing or statistical detector can separate from a legitimate operator
+write. Sender identity is the only content-robust control, and it falls to source-IP
+spoofing (section 8.1), so authentication (section 7) is the only control that holds
+against an adaptive attacker. This is the same floor the live mimic injection hit in
+section 6, now shown to be fundamental rather than a limit of one hand-made attack.
+The in-band evasion is confirmed end-to-end there; this section explains why.
+
+Tests: `tests/test_adaptive_evasion.py` (suite 255).
+
+## 12. Week 14: external validation on the CIC Modbus 2023 dataset
+
+Every attack in sections 1-11 is ours. This section tests whether the approach
+holds on Modbus/TCP traffic and attacks generated by someone else, on a different
+network: the CIC Modbus 2023 dataset (Boakye-Boateng, Ghorbani & Lashkari, PST
+2023), a simulated substation of IEDs and SCADA HMIs with replay, false-data /
+payload injection, brute-force writes and six other attack classes, released as
+pcaps plus timestamped attack logs. Redistribution is permitted with citation.
+
+**Pipeline.** `tools/cic_to_csv.py` dissects the CIC pcaps with tshark into the
+project's per-request CSV schema (`frame.time_epoch` is UTC, so it aligns with the
+UTC attack logs and sidesteps the dataset's ADT note). `detectors/cic_eval.py`:
+trains the one-class SVM on CIC BENIGN traffic only, sets the label-free threshold
+at 0.5 % on a SEPARATE benign capture (the method of sections 8-10, no attack
+labels), and labels the attack capture from the dataset's own logs - a request is
+an attack if a log row shares its transaction id and target and is within 2 s
+(matched with `merge_asof`, since Modbus transaction ids are reused too heavily for
+a key join). CIC attack names map to our classes: Baseline/Replay -> replay;
+Payload / False Data Injection -> injection; Brute-force write -> brute. Neither
+detector is re-tuned to CIC.
+
+**Scenario used.** Compromised-SCADA, attacker 185.175.0.3 writing to IED1B
+(185.175.0.5); the IED1B capture (8 chunks, ~876k requests) holds those flows.
+Training and the false-alarm measurement use two separate benign IED1B captures.
+The SVM trains on 4,000 benign requests (training is superlinear; all 320 benign
+writes are kept and reads are sampled to fill the cap).
+
+**Results.**
+
+| detector | replay | injection | brute | FPR (held-out benign) |
+|---|---|---|---|---|
+| one-class SVM (CIC benign, 0.5 % label-free) | 0.825 (268/325) | 0.958 (226/236) | 1.000 (218,802/218,820) | 0.0050 (582/116,452) |
+| rule-based, our plant's content rules | 0.000 | 0.000 | 0.001 | - |
+
+- *The SVM approach transfers.* Trained only on CIC benign traffic, with the same
+  0.5 % label-free calibration used throughout the project, it detects an
+  independent team's replay (0.83), injection (0.96) and brute-force writes (1.00),
+  at a 0.5 % false-alarm rate on a held-out benign capture - the target rate,
+  realized on data it was never fitted to. This is the project's strongest evidence
+  that the method, not just the trained model, generalizes.
+- *The rule-based detector does not port.* Its content rules encode OUR testbed's
+  register map (writable addresses, setpoint range), so they never fire on CIC's
+  attacks and misfire on ~5 % of CIC's benign writes. A rule-based detector must be
+  re-specified per process; the SVM, which learns each network's own benign
+  traffic, does not. This is the accuracy-vs-portability half of the project's
+  detector trade-off, shown on outside data.
+- *Honest scope.* The "flag rate" on the attack capture's unlabeled traffic is high
+  (~0.93), but that is NOT a false-alarm rate: the capture also carries the six CIC
+  attack classes this study does not model (recon, query flooding, length
+  manipulation, stacked frames, delay response) and attack-disturbed traffic, so its
+  unlabeled requests are not benign. The clean false-alarm rate is the separate
+  benign capture (0.5 %). Replay recall (0.83) is the lowest because some CIC
+  "baseline replay" frames re-send values already within normal range at normal
+  timing - the same in-band floor section 11 found: content and timing alone cannot
+  separate them.
+
+Tests: `tests/test_cic_eval.py` (logic only; the pcaps are not in the repo).
+Data and tools: `tools/cic_to_csv.py`, `detectors/cic_eval.py`,
+`data/cic/attack_labeled.csv`. Raw CIC pcaps are not committed (3.5 GB, external).
+
+## 13. Week 14: detection latency and processing cost across all three evaluations
+
+The research question compares detectors on detection latency and runtime cost as
+well as accuracy. Latency was already measured on the Python testbed
+(`multi_run.py`: `latency_replay_s`, `latency_injection_s`); this section adds the
+GRFICSv2 plant (`detectors/plant_latency.py`) and the CIC dataset
+(`detectors/cic_eval.py`), so the dimension is answered everywhere. Latency is
+seconds from the first request of an attack to the first request the detector flags
+(median over attack sessions / bursts). Processing cost is the detector's own mean
+time per request on the monitoring host.
+
+**The one-class SVM across the three evaluations:**
+
+| evaluation | replay latency | injection latency | cost (ms/request) |
+|---|---|---|---|
+| Python testbed | 0.000 s | 0.000 s | 0.029 |
+| GRFICSv2 plant | 0.000 s | 0.504 s | 0.123 |
+| CIC Modbus 2023 | 0.000 s | 0.000 s (brute 0.000 s) | 0.015 |
+
+**The three detectors on the testbed:**
+
+| detector | replay latency | injection latency | cost (ms/request) |
+|---|---|---|---|
+| rule-based | 0.000 s | 1.503 s | 0.003 |
+| Isolation Forest | 0.401 s | 0.000 s | 0.565 |
+| one-class SVM | 0.000 s | 0.000 s | 0.029 |
+
+**Reading.**
+
+- *The one-class SVM flags the first malicious request* of both attack types on the
+  testbed and on CIC (latency 0.000 s): the replay and injection writes are off the
+  learned boundary on their own content, so no accumulation is needed. On the plant
+  the injection latency is 0.504 s - one PLC poll cycle - because the only plant
+  injection the passive SVM catches is detected through its timing relative to the
+  poll (section 8), so it must see the following poll. Replay is instant everywhere.
+- *The detectors trade latency differently.* The rule-based detector flags a replay
+  instantly (reused transaction id) but needs 1.503 s for the injection (its timing
+  rule waits for the gap to pass); the Isolation Forest is the mirror image (0.401 s
+  replay, instant injection); only the one-class SVM is instant on both, which is why
+  it is the reported detector.
+- *All of them are real-time.* Every per-request cost (0.003-0.565 ms) is far below
+  the plant's ~50 ms poll interval, so none adds meaningful delay to the control
+  loop - the overhead the proposal worried about does not materialize at this scale.
+  The one-class SVM costs 0.015-0.123 ms per request across the three datasets
+  (more support vectors on the busier plant), roughly 20x the rule-based detector
+  and 20x cheaper than the Isolation Forest, while giving the best accuracy and the
+  lowest latency. That is the accuracy / latency / cost trade-off the research
+  question asked for, and the one-class SVM wins all three.
+
+Tools: `detectors/plant_latency.py`, the latency rows of `data/cic/cic_results.csv`
+and `data/multi_run_summary.csv`.

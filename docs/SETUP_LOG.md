@@ -935,3 +935,73 @@ Tests: `tests/test_generalization.py` and `tests/test_harder_attacks.py`
   load-sensitive). Session D5 still contains a 0.9 s plant-wide pause.
 - Results and method: `docs/EVALUATION_PROTOCOL.md` section 9. Tests:
   `tests/test_grfics_week12.py` (suite 238).
+
+## Week 13 - untouched test of the burst filter
+
+- Plan and predictions committed first (`docs/EVALUATION_PROTOCOL.md` section 10,
+  commit 48c1ce9), then 52 fresh sessions captured into `data/grfics/week13/`
+  (gitignored) with `tools/grfics_week13_capture.sh` (new directory: no old
+  session touched). New attack: `tools/grfics_wide_attack.py`. Scoring:
+  `detectors/grfics_week13.py [--convert]` (about 3 min); tests
+  `tests/test_grfics_week13.py` (suite 249).
+- Faults found and handled (details in section 10): the sensor lost 192.168.95.50
+  mid-run, so base attacks 02-10 left from the NAT address (recaptured; the
+  script now re-adds the address before every session and checks each pcap for
+  sensor packets); a bare `wait` in the CPU-load helper also waited for tcpdump
+  and hung the load phase (use `wait $P1 $P2`); one session has a 435 s stall.
+- Reminders: `pkill -f` on the sensor kills the guestcontrol shell that contains
+  the pattern (use `[g]rfics`); `--type headless` VMs are fine, the sensor needs
+  a console login (`keyboardputstring` kali/kali) before guestcontrol works;
+  Start-Process with a quoted command line mangles guestcontrol arguments
+  (use `run_in_background` instead).
+
+## Week 14 - white-box adaptive attacker
+
+- `attacks/adaptive_evasion.py`: offline white-box search against the reported
+  OC-SVM (base and context) for an evasive FC6 setpoint write; results in
+  EVALUATION_PROTOCOL.md section 11, `data/adaptive_evasion.csv`. Additive: does
+  not touch the main pipeline, official OC-SVM F1 0.963 unchanged.
+- Key realism point: the stealthy write cadence is the normal WRITE inter-arrival
+  (~0.001 s, a write follows its poll), not the ~0.9 s poll cadence (median over all
+  requests). Pacing a write at the poll cadence is flagged on timing alone; this was
+  a real bug in the first draft and is why `stealthy_write_gap` exists.
+- Finding: the reported SVMs are evaded one-shot because value0 is their only value
+  feature and normal coil writes (0 / 65280) stop it bounding a register value. A
+  register-only model bounds out-of-range values but not an in-band unauthorized
+  write - the floor that needs authentication. Tests `tests/test_adaptive_evasion.py`.
+
+## Week 14 - external validation on CIC Modbus 2023
+
+- Dataset: CIC Modbus 2023 (UNB, Boakye-Boateng et al., PST 2023), 3.5 GB of
+  Modbus/TCP pcaps + attack logs; downloaded to ~/Downloads, extracted to
+  ~/Downloads/cic_modbus_2023 (untrusted: isolated dir, scripts run from the repo
+  with dataset paths as arguments). Raw pcaps NOT committed.
+- `tools/cic_to_csv.py`: tshark (Wireshark on the host) -> our per-request CSV
+  schema. frame.time_epoch is UTC, so it aligns with the UTC attack logs directly
+  (the dataset's ADT note only affects human-readable pcap times). ~5 s per 100 MB
+  chunk; pure-Python pcap_to_csv.py was too slow for 100 MB chunks.
+- `detectors/cic_eval.py`: train OC-SVM on CIC benign, label-free 0.5 % threshold on
+  a separate benign capture, label the attack capture from the logs by
+  (txid, target, <=2 s) with merge_asof. Scenario compromised-SCADA -> IED1B
+  (target .5). Result: OC-SVM recall replay 0.83 / injection 0.96 / brute 1.00, FPR
+  0.5 % on held-out benign; rule-based content rules do not port (0 recall, misfire
+  on CIC benign writes). EVALUATION_PROTOCOL.md section 12.
+- Gotchas: (1) a key join on Modbus transaction id is a cross product (brute-force
+  log has 318k rows, txids reused) -> merge_asof by txid, nearest time. (2) OneClassSVM
+  training is superlinear; CIC benign has >200k requests, so training is capped at
+  4000 (all writes kept, reads sampled). (3) the attack capture's unlabeled traffic
+  is NOT benign (six other CIC attack classes unlabeled here), so the clean FPR is a
+  separate benign capture, not the attack capture. (4) `/c/...` MSYS paths work as
+  argv (auto-converted) but not inside Python string literals - pass C:/... there.
+- Tests: `tests/test_cic_eval.py` (logic only; pcaps not in repo). Suite 261.
+
+## Week 14 - detection latency on the plant and CIC
+
+- `detectors/plant_latency.py`: OC-SVM detection latency on the ten saved GRFICSv2
+  base sessions (offline, no VM): replay 0.000 s, injection 0.504 s (one poll
+  cycle), 0.123 ms/request. `detectors/cic_eval.py` now also reports per-class
+  burst latency (CIC: all 0.000 s) and per-request cost (0.015 ms). Testbed latency
+  was already in multi_run. Consolidated in EVALUATION_PROTOCOL.md section 13.
+- Finding: the OC-SVM flags the first malicious request on the testbed and CIC;
+  on the plant the injection needs the following poll (0.5 s). All detectors are
+  sub-millisecond per request, far under the ~50 ms poll interval.

@@ -1,0 +1,12 @@
+detector,metric,value
+ocsvm,recall_replay,0.8246
+ocsvm,recall_injection,0.9576
+ocsvm,recall_brute,0.9999
+ocsvm,fpr_heldout_benign,0.005
+ocsvm,latency_replay_s,0.0
+ocsvm,latency_injection_s,0.0
+ocsvm,latency_brute_s,0.0
+ocsvm,per_request_ms,0.0148
+ocsvm,support_vectors,210
+meta,train_req,4000
+meta,attack_req,875975
