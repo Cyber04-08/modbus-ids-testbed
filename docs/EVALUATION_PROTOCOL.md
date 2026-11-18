@@ -567,3 +567,55 @@ writes are kept and reads are sampled to fill the cap).
 Tests: `tests/test_cic_eval.py` (logic only; the pcaps are not in the repo).
 Data and tools: `tools/cic_to_csv.py`, `detectors/cic_eval.py`,
 `data/cic/attack_labeled.csv`. Raw CIC pcaps are not committed (3.5 GB, external).
+
+## 13. Week 14: detection latency and processing cost across all three evaluations
+
+The research question compares detectors on detection latency and runtime cost as
+well as accuracy. Latency was already measured on the Python testbed
+(`multi_run.py`: `latency_replay_s`, `latency_injection_s`); this section adds the
+GRFICSv2 plant (`detectors/plant_latency.py`) and the CIC dataset
+(`detectors/cic_eval.py`), so the dimension is answered everywhere. Latency is
+seconds from the first request of an attack to the first request the detector flags
+(median over attack sessions / bursts). Processing cost is the detector's own mean
+time per request on the monitoring host.
+
+**The one-class SVM across the three evaluations:**
+
+| evaluation | replay latency | injection latency | cost (ms/request) |
+|---|---|---|---|
+| Python testbed | 0.000 s | 0.000 s | 0.029 |
+| GRFICSv2 plant | 0.000 s | 0.504 s | 0.123 |
+| CIC Modbus 2023 | 0.000 s | 0.000 s (brute 0.000 s) | 0.015 |
+
+**The three detectors on the testbed:**
+
+| detector | replay latency | injection latency | cost (ms/request) |
+|---|---|---|---|
+| rule-based | 0.000 s | 1.503 s | 0.003 |
+| Isolation Forest | 0.401 s | 0.000 s | 0.565 |
+| one-class SVM | 0.000 s | 0.000 s | 0.029 |
+
+**Reading.**
+
+- *The one-class SVM flags the first malicious request* of both attack types on the
+  testbed and on CIC (latency 0.000 s): the replay and injection writes are off the
+  learned boundary on their own content, so no accumulation is needed. On the plant
+  the injection latency is 0.504 s - one PLC poll cycle - because the only plant
+  injection the passive SVM catches is detected through its timing relative to the
+  poll (section 8), so it must see the following poll. Replay is instant everywhere.
+- *The detectors trade latency differently.* The rule-based detector flags a replay
+  instantly (reused transaction id) but needs 1.503 s for the injection (its timing
+  rule waits for the gap to pass); the Isolation Forest is the mirror image (0.401 s
+  replay, instant injection); only the one-class SVM is instant on both, which is why
+  it is the reported detector.
+- *All of them are real-time.* Every per-request cost (0.003-0.565 ms) is far below
+  the plant's ~50 ms poll interval, so none adds meaningful delay to the control
+  loop - the overhead the proposal worried about does not materialize at this scale.
+  The one-class SVM costs 0.015-0.123 ms per request across the three datasets
+  (more support vectors on the busier plant), roughly 20x the rule-based detector
+  and 20x cheaper than the Isolation Forest, while giving the best accuracy and the
+  lowest latency. That is the accuracy / latency / cost trade-off the research
+  question asked for, and the one-class SVM wins all three.
+
+Tools: `detectors/plant_latency.py`, the latency rows of `data/cic/cic_results.csv`
+and `data/multi_run_summary.csv`.

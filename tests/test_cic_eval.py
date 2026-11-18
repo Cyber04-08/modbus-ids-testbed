@@ -71,3 +71,22 @@ def test_cic_to_csv_value0_decoding():
     assert cc.value0(5, "0000", "", "") == 0.0               # FC5 coil OFF
     assert cc.value0(16, "0008000a", "", "") == 8.0          # FC16 first word
     assert cc.value0(3, "", "", "") == 0.0                   # a read carries no written value
+
+
+def test_burst_latency_segments_and_takes_median():
+    # two bursts (gap > 5 s): first flagged at +0.2 s, second at +0.0 s -> median 0.1 s
+    times = np.array([10.0, 10.1, 10.2, 100.0, 100.1])
+    flagged = np.array([False, False, True, True, True])
+    assert abs(ce.burst_latency(times, flagged) - 0.1) < 1e-9
+
+
+def test_burst_latency_missed_burst_is_dropped_not_zero():
+    times = np.array([10.0, 10.1, 100.0, 100.1])
+    flagged = np.array([False, False, False, True])   # first burst missed, second flagged at +0.1
+    assert abs(ce.burst_latency(times, flagged) - 0.1) < 1e-9
+
+
+def test_burst_latency_all_missed_is_nan():
+    import math
+    times = np.array([1.0, 2.0, 3.0])
+    assert math.isnan(ce.burst_latency(times, np.array([False, False, False])))

@@ -994,3 +994,14 @@ Tests: `tests/test_generalization.py` and `tests/test_harder_attacks.py`
   separate benign capture, not the attack capture. (4) `/c/...` MSYS paths work as
   argv (auto-converted) but not inside Python string literals - pass C:/... there.
 - Tests: `tests/test_cic_eval.py` (logic only; pcaps not in repo). Suite 261.
+
+## Week 14 - detection latency on the plant and CIC
+
+- `detectors/plant_latency.py`: OC-SVM detection latency on the ten saved GRFICSv2
+  base sessions (offline, no VM): replay 0.000 s, injection 0.504 s (one poll
+  cycle), 0.123 ms/request. `detectors/cic_eval.py` now also reports per-class
+  burst latency (CIC: all 0.000 s) and per-request cost (0.015 ms). Testbed latency
+  was already in multi_run. Consolidated in EVALUATION_PROTOCOL.md section 13.
+- Finding: the OC-SVM flags the first malicious request on the testbed and CIC;
+  on the plant the injection needs the following poll (0.5 s). All detectors are
+  sub-millisecond per request, far under the ~50 ms poll interval.

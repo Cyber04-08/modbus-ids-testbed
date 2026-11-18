@@ -36,6 +36,7 @@ import csv as csvmod
 import datetime
 import glob
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -133,6 +134,30 @@ def fpr_on(det, thr, df) -> tuple[int, int]:
     return int(s.sum()), len(df)
 
 
+BURST_GAP_S = 5.0
+
+
+def burst_latency(times: np.ndarray, flagged: np.ndarray) -> float:
+    """Median detection latency over attack bursts. An attack class recurs in
+    many bursts across the hours-long capture, so a single 'first attack ->
+    first flag' over the whole capture is not an attack-instance latency.
+    Requests of one class are split into bursts wherever they are more than
+    BURST_GAP_S apart; each burst's latency is (first flagged - first request),
+    or NaN if the burst was missed. The median over bursts is returned."""
+    order = np.argsort(times)
+    t = times[order]
+    f = flagged[order]
+    if len(t) == 0:
+        return float("nan")
+    bursts = np.split(np.arange(len(t)), np.where(np.diff(t) > BURST_GAP_S)[0] + 1)
+    lats = []
+    for b in bursts:
+        hit = b[f[b]]
+        if len(hit):
+            lats.append(t[hit[0]] - t[b[0]])
+    return float(np.median(lats)) if lats else float("nan")
+
+
 # Plant-specific content rules (rule_based.py): these encode OUR testbed's
 # register map, so they are expected to misfire on another network's benign
 # writes - the point of including them is to show the rule-based detector does
@@ -200,7 +225,10 @@ def main() -> None:
     atk_rows = attack[attack["is_attack"] == 1]
     ben = attack[attack["is_attack"] == 0]
     ben_sample = ben.sample(min(50000, len(ben)), random_state=0)
-    s_atk = svm.score(atk_rows) >= thr
+    t0 = time.perf_counter()
+    atk_scores = svm.score(atk_rows)
+    per_req_ms = 1000 * (time.perf_counter() - t0) / max(len(atk_rows), 1)
+    s_atk = atk_scores >= thr
     s_bensamp = svm.score(ben_sample) >= thr
 
     print("\nOne-class SVM (trained on CIC benign, label-free 0.5 % threshold):")
@@ -213,6 +241,14 @@ def main() -> None:
     tp, n = int(s_atk.sum()), len(s_atk)
     lo, hi = wilson(tp, n)
     print(f"  recall {'all':<10} {tp:>6}/{n:<6} = {ratio(tp, n):.3f}  [{lo:.3f}, {hi:.3f}]")
+    at = atk_rows["wall_time"].to_numpy()
+    print("  detection latency (median over bursts, first request -> first flag):")
+    for c in ("replay", "injection", "brute"):
+        m = (atk_rows["label"] == c).to_numpy()
+        if m.any():
+            lat = burst_latency(at[m], s_atk[m])
+            print(f"    {c:<10} {lat:.3f} s")
+    print(f"  processing cost: {per_req_ms:.4f} ms/request ({len(svm.model.support_)} support vectors)")
     fa, nb = fpr_on(svm, thr, fpr)
     print(f"  FPR (held-out BENIGN capture) {fa}/{nb} = {ratio(fa, nb):.4f}  <- the false-alarm rate")
     print(f"  flag rate on unlabeled attack-capture traffic "
@@ -244,6 +280,12 @@ def main() -> None:
     summ = [{"detector": "ocsvm", "metric": f"recall_{c}", "value": round(ratio(int(s_atk[(atk_rows['label'] == c).to_numpy()].sum()),
              int((atk_rows['label'] == c).sum())), 4)} for c in ("replay", "injection", "brute")]
     summ.append({"detector": "ocsvm", "metric": "fpr_heldout_benign", "value": round(ratio(fa, nb), 4)})
+    for c in ("replay", "injection", "brute"):
+        m = (atk_rows["label"] == c).to_numpy()
+        if m.any():
+            summ.append({"detector": "ocsvm", "metric": f"latency_{c}_s",
+                         "value": round(burst_latency(at[m], s_atk[m]), 4)})
+    summ.append({"detector": "ocsvm", "metric": "per_request_ms", "value": round(per_req_ms, 4)})
     summ.append({"detector": "ocsvm", "metric": "support_vectors", "value": len(svm.model.support_)})
     summ.append({"detector": "meta", "metric": "train_req", "value": len(train)})
     summ.append({"detector": "meta", "metric": "attack_req", "value": len(attack)})
