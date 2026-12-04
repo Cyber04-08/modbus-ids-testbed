@@ -649,7 +649,7 @@ labels every plant evaluator uses (`grfics_eval.label`, `grfics_harder_eval.labe
 comparison only.
 
 *Result* (`detectors/grfics_independent_labels.py`, `data/independent_labels_check.csv`).
-On all 70 attack sessions (Weeks 9-13: original, harder, paced and wide attacks;
+On all 71 attack sessions (Weeks 9-13, incl. the plant tuning session: original, harder, paced and wide attacks;
 1,152 scored attack requests) the independent labels agree with the IP-based labels
 on every request: no attack only one of them sees, no attacker request the record
 does not explain, and no recorded frame attributed to a plant host. Every plant

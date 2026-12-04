@@ -1012,7 +1012,7 @@ Tests: `tests/test_generalization.py` and `tests/test_harder_attacks.py`
   (`tools/grfics_attack.plan()` + the harder/paced/wide JSON manifests), never src_ip.
   All plant evaluators now use them; IP versions kept as `*_by_ip`.
   `detectors/grfics_independent_labels.py` -> `data/independent_labels_check.csv`:
-  70 attack sessions, 1,152 attacks, full agreement; every plant evaluator's output
+  71 attack sessions (incl. the tuning session), 1,152 attacks, full agreement; every plant evaluator's output
   byte-identical before/after (except timing noise in plant_latency).
 - Found: the PLC's own write of 0 with txid 0x3002 is byte-identical to the
   'force actuator to 0' injection frame (3 of 14 attack-free sessions).
