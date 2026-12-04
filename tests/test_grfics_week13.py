@@ -54,7 +54,7 @@ def test_spoofed_wide_attack_is_hidden_even_by_the_known_sender_variant():
 
 def test_label_wide_marks_only_the_sensor_address():
     df = pd.DataFrame({"src_ip": [PLC, ge.ATTACKER_IP, HMI, ge.ATTACKER_IP]})
-    out = w13.label_wide(df)
+    out = w13.label_wide_by_ip(df)
     assert out["is_attack"].tolist() == [0, 1, 0, 1]
     assert out["scored"].all()
     assert out["label"].tolist() == ["benign", "wide", "benign", "wide"]

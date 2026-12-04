@@ -272,8 +272,15 @@ def main() -> None:
           f"- our register map rejects CIC's addresses/values, so it does not port")
 
     TMP.mkdir(parents=True, exist_ok=True)
+    # Per-request flags, for the session-level (episode-clustered) intervals in
+    # detectors/session_level_ci.py (Week 15). Only scored rows get a flag.
+    attack["svm_flag"] = np.nan
+    attack.loc[atk_rows.index, "svm_flag"] = s_atk.astype(int)
+    fpr_flags = np.asarray(svm.score(fpr) >= thr, dtype=int)
+    pd.DataFrame({"wall_time": fpr["wall_time"].to_numpy(), "svm_flag": fpr_flags}).to_csv(
+        TMP / "fpr_flags.csv", index=False)
     attack[["wall_time", "src_ip", "dst_ip", "function_code", "address",
-            "value0", "transaction_id", "label", "is_attack"]].to_csv(
+            "value0", "transaction_id", "label", "is_attack", "svm_flag"]].to_csv(
         TMP / "attack_labeled.csv", index=False)
 
     # A small, committable summary (the big CSVs above are gitignored).

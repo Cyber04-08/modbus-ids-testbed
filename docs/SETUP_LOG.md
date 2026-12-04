@@ -1005,3 +1005,25 @@ Tests: `tests/test_generalization.py` and `tests/test_harder_attacks.py`
 - Finding: the OC-SVM flags the first malicious request on the testbed and CIC;
   on the plant the injection needs the following poll (0.5 s). All detectors are
   sub-millisecond per request, far under the ~50 ms poll interval.
+
+## Week 15 - instructor feedback on A5-A7 (independent labels, session-level CIs)
+
+- `detectors/plant_labels.py`: plant labels from the attacker-side record only
+  (`tools/grfics_attack.plan()` + the harder/paced/wide JSON manifests), never src_ip.
+  All plant evaluators now use them; IP versions kept as `*_by_ip`.
+  `detectors/grfics_independent_labels.py` -> `data/independent_labels_check.csv`:
+  71 attack sessions (incl. the tuning session), 1,152 attacks, full agreement; every plant evaluator's output
+  byte-identical before/after (except timing noise in plant_latency).
+- Found: the PLC's own write of 0 with txid 0x3002 is byte-identical to the
+  'force actuator to 0' injection frame (3 of 14 attack-free sessions).
+- `detectors/session_stats.py` (cluster bootstrap over sessions) +
+  `detectors/session_level_ci.py` -> `data/session_level_ci.csv`. `cic_eval.py` now
+  saves per-request flags (data/cic/attack_labeled.csv svm_flag, data/cic/fpr_flags.csv);
+  CIC numbers reproduce exactly.
+- EVALUATION_PROTOCOL section 13 corrected: the rule-based detector has no timing
+  rule (1.503 s = time to the first injection it catches), and the rule-based
+  detector, not the SVM, is cheapest. New section 14.
+- Gotcha: a glob argument like "/c/Users/.../*.csv" is NOT converted by MSYS
+  (the wildcard stops it); pass C:/... paths.
+- Tests: test_plant_labels.py, test_session_stats.py. Suite 272.
+

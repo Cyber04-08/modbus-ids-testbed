@@ -604,18 +604,108 @@ time per request on the monitoring host.
   injection the passive SVM catches is detected through its timing relative to the
   poll (section 8), so it must see the following poll. Replay is instant everywhere.
 - *The detectors trade latency differently.* The rule-based detector flags a replay
-  instantly (reused transaction id) but needs 1.503 s for the injection (its timing
-  rule waits for the gap to pass); the Isolation Forest is the mirror image (0.401 s
-  replay, instant injection); only the one-class SVM is instant on both, which is why
-  it is the reported detector.
+  instantly (reused transaction id). Its 1.503 s injection figure is NOT a waiting
+  time - it has no timing rule. It catches only 2 of the 6 injections per run (the
+  write to the read-only tank register and the out-of-range setpoint), and those come
+  later in the sequence, so 1.503 s is the time from the first injection to the first
+  one it recognizes. (Corrected in Week 15; an earlier version of this paragraph said
+  a timing rule waited for a gap.) The Isolation Forest is the mirror image (0.401 s
+  replay, instant injection); only the one-class SVM is instant on both.
 - *All of them are real-time.* Every per-request cost (0.003-0.565 ms) is far below
   the plant's ~50 ms poll interval, so none adds meaningful delay to the control
   loop - the overhead the proposal worried about does not materialize at this scale.
   The one-class SVM costs 0.015-0.123 ms per request across the three datasets
-  (more support vectors on the busier plant), roughly 20x the rule-based detector
-  and 20x cheaper than the Isolation Forest, while giving the best accuracy and the
-  lowest latency. That is the accuracy / latency / cost trade-off the research
-  question asked for, and the one-class SVM wins all three.
+  (more support vectors on the busier plant). On the testbed that is about 10x the
+  rule-based detector (0.029 vs 0.003 ms) and about 20x cheaper than the Isolation
+  Forest (0.565 ms). So the SVM wins accuracy and latency, and the rule-based
+  detector wins cost; the SVM's extra cost is still about 1/2000 of the poll interval,
+  so it is the better trade. (Corrected in Week 15; an earlier version said the SVM
+  won all three.)
 
 Tools: `detectors/plant_latency.py`, the latency rows of `data/cic/cic_results.csv`
 and `data/multi_run_summary.csv`.
+
+## 14. Week 15: answering the instructor's feedback on A5-A7
+
+Three of the instructor's comments asked for changes to the evidence itself, not
+only to the reports. This section records what was changed and what it showed.
+
+### 14.1 Plant labels from an independent source (A6)
+
+*Comment.* Some GRFICSv2 labels relied on a signal the detectors also use. The
+plant labelers marked every request from the attack host's IP as an attack (the
+harder-attack labeler matched manifest bytes, but only among that IP's requests),
+and the sender-identity rule alarms on the same IP.
+
+*Change.* `detectors/plant_labels.py` rebuilds every plant label from the
+ATTACKER-SIDE record of what was sent and never reads `src_ip`:
+`tools/grfics_attack.py` now exposes `plan()`, the exact frames it sends in order
+(what it sends is unchanged), and the harder / paced / wide scripts already wrote a
+JSON manifest of bytes plus send time. A captured request is an attack if its bytes
+equal a recorded frame and it falls in the recorded send window (within 1 s of the
+send time for manifests; the one burst window for `plan()`). These are now the
+labels every plant evaluator uses (`grfics_eval.label`, `grfics_harder_eval.label_session`,
+`grfics_week13.label_wide`); the IP-based versions are kept as `*_by_ip` for the
+comparison only.
+
+*Result* (`detectors/grfics_independent_labels.py`, `data/independent_labels_check.csv`).
+On all 71 attack sessions (Weeks 9-13, incl. the plant tuning session: original, harder, paced and wide attacks;
+1,152 scored attack requests) the independent labels agree with the IP-based labels
+on every request: no attack only one of them sees, no attacker request the record
+does not explain, and no recorded frame attributed to a plant host. Every plant
+evaluator (`grfics_eval`, `grfics_harder_eval`, `grfics_week13`, `grfics_drift`,
+`plant_latency`) was re-run on the new labels and its output is byte-identical to
+before, except `plant_latency`'s measured time per request (0.117 vs 0.121 ms, run-to-run
+timing noise). So the overlap did not affect any reported score.
+
+*Finding.* In 3 of the 14 attack-free sessions the real PLC sent a request that is
+byte-for-byte the "force actuator to 0" injection frame (transaction id 0x3002,
+write 0 to register 1): that happens whenever the PLC's transaction counter
+passes 0x3002 while it is commanding 0. Content alone cannot tell that injection
+from a legitimate write; the labeler uses the send window, and in the attack
+sessions no PLC write was mislabeled. It is another instance of section 11's
+point that an in-band write cannot be separated from normal traffic by content.
+
+### 14.2 Session-level confidence intervals (A7)
+
+*Comment.* The statistics did not account for dependence among requests within one
+session.
+
+*Change.* `detectors/session_stats.py` adds a cluster bootstrap: resample whole
+sessions with replacement (10,000 draws), pool their counts, and take the 2.5 /
+97.5 percentiles. `detectors/session_level_ci.py` computes it for every headline
+setting next to the request-level Wilson interval used before, and writes
+`data/session_level_ci.csv`. CIC is one long capture, so its clusters are attack
+episodes (requests of one class more than 5 s apart start a new episode, as in the
+latency measure) and 5-minute blocks of the held-out benign capture
+(`cic_eval.py` now saves its per-request flags for this; its reported numbers are
+unchanged).
+
+*Result.*
+
+- Where sessions differ, the session interval is the honest one and is usually
+  somewhat wider: CIC replay recall 82.5 % [77.9, 87.1] by episode vs [78.0, 86.2]
+  by request; testbed context-feature SVM recall 36.5 % [25.6, 46.0] vs [28.3, 45.6];
+  CIC false-alarm rate 0.50 % [0.44, 0.57] vs [0.46, 0.54].
+- Where every session gives the same count, the bootstrap collapses to a point
+  (e.g. testbed one-class SVM recall 13/14 in all 10 official runs; plant SVM
+  recall 11/12 in all 10 sessions). That is not certainty: it shows the sessions
+  repeat one scenario (the A5 comment), so they carry no information about
+  variation between scenarios. For those rows the report gives the number of
+  sessions and, for zero counts, the one-sided 95 % bound on the chance that a new
+  session has an event, 1 - 0.05^(1/S): 26 % for 10 sessions, 39 % for 6. Example:
+  0 false alarms in 10 testbed sessions supports "a new session has a false alarm
+  at most ~26 % of the time", much weaker than the request-level "FPR < 0.63 %".
+
+### 14.3 Headline status of each result (A5, A6)
+
+- *Preliminary* (design decisions made after seeing these sessions, same attack
+  sequence each time): the testbed official runs (one-class SVM F1 0.963, recall
+  0.929, FPR 0) and the plant Weeks 9-12 sessions.
+- *Fresh / independent* (data not seen when the method was fixed): the varied-attack
+  testbed runs with the label-free threshold (section 5), the pre-registered Week 13
+  plant sessions (section 10) and CIC Modbus 2023 (section 12). The final report
+  leads with these.
+
+Tests: `tests/test_plant_labels.py`, `tests/test_session_stats.py` (suite 272).
+

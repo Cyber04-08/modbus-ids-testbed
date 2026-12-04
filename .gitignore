@@ -27,3 +27,7 @@ data/harder/
 # CIC Modbus 2023 external validation (large intermediates are gitignored)
 data/cic/*
 !data/cic/cic_results.csv
+
+# Week 15 small result tables (committed)
+!data/session_level_ci.csv
+!data/independent_labels_check.csv
