@@ -69,7 +69,7 @@ def test_label_session_uses_manifest_bytes(tmp_path, monkeypatch):
                                      ATTACKER_IP, ATTACKER_IP],
                           "raw_hex": ["aa", "aa", "bb", "cc", "dd", "ee"]})
     monkeypatch.setattr(ghe, "load_requests", lambda _: frame.copy())
-    df = ghe.label_session(csv)
+    df = ghe.label_session_by_ip(csv)
     assert df["label"].tolist() == ["benign", "injection", "replay", "cover", "seed", "unmatched"]
     assert df["is_attack"].tolist() == [0, 1, 1, 0, 0, 0]
     assert df["scored"].tolist() == [True, True, True, False, False, False]

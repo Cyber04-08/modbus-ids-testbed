@@ -69,7 +69,23 @@ def convert_all() -> None:
 
 
 def label_session(csv_path: Path) -> pd.DataFrame:
-    """Load a session and label it from its manifest."""
+    """Final labels (Week 15): load a session and label it from its manifest by
+    exact bytes and send time, without the source IP (detectors/plant_labels.py).
+    Agrees request-for-request with label_session_by_ip on every recorded
+    session (detectors/grfics_independent_labels.py)."""
+    from plant_labels import label_from_manifest
+    df = label_from_manifest(load_requests(str(csv_path)), csv_path.with_suffix(".json"))
+    sent = json.loads(csv_path.with_suffix(".json").read_text())["packets"]
+    missing = len(sent) - int((df["label"] != "benign").sum())
+    if missing:
+        print(f"[grfics-harder] WARNING {csv_path.name}: {missing} manifest frame(s) "
+              "not found in the capture", file=sys.stderr)
+    return df
+
+
+def label_session_by_ip(csv_path: Path) -> pd.DataFrame:
+    """The original (Weeks 10-14) labels: manifest bytes, but only among the
+    attacker IP's requests. Kept for the comparison only (A6 feedback)."""
     df = load_requests(str(csv_path))
     manifest = json.loads(csv_path.with_suffix(".json").read_text())
     kinds = {p["raw_hex"]: p["kind"] for p in manifest["packets"]}

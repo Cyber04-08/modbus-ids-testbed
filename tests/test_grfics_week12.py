@@ -20,7 +20,7 @@ def test_label_reused_txid_is_replay_with_unscored_seed():
     df = _plant([("192.168.95.2", 1, 5, "p"),
                  (ge.ATTACKER_IP, 9, 0x4242, "r"), (ge.ATTACKER_IP, 9, 0x4242, "r"),
                  (ge.ATTACKER_IP, 9, 0x4242, "r"), (ge.ATTACKER_IP, 8, 0x3000, "i")])
-    out = ge.label(df)
+    out = ge.label_by_ip(df)
     assert out["label"].tolist() == ["benign", "replay_seed", "replay", "replay", "injection"]
     assert out["scored"].tolist() == [True, False, True, True, True]
     assert out["is_attack"].tolist() == [0, 0, 1, 1, 1]
@@ -29,7 +29,7 @@ def test_label_reused_txid_is_replay_with_unscored_seed():
 def test_plant_traffic_is_never_labeled_attack():
     df = _plant([("192.168.95.2", 1, 7, "a"), ("192.168.95.2", 1, 7, "a"),
                  ("192.168.90.5", 2, 3, "b")])
-    assert ge.label(df)["is_attack"].sum() == 0
+    assert ge.label_by_ip(df)["is_attack"].sum() == 0
 
 
 class _Stub:

@@ -52,7 +52,18 @@ def load_grfics(csv: str) -> pd.DataFrame:
 
 
 def label(df: pd.DataFrame) -> pd.DataFrame:
-    """Add is_attack / scored / label by source IP and the attack pattern."""
+    """Final labels (Week 15): from the attack script's own plan of what it
+    sent, matched by exact bytes - no source IP (see detectors/plant_labels.py).
+    On every recorded session these agree request-for-request with
+    label_by_ip below (detectors/grfics_independent_labels.py)."""
+    from plant_labels import label_original
+    return label_original(df)
+
+
+def label_by_ip(df: pd.DataFrame) -> pd.DataFrame:
+    """The original (Weeks 9-14) labels: by source IP and the attack pattern.
+    Kept only for the comparison above; the sender-identity rule reads the
+    same IP, which is why the final labels no longer use it (A6 feedback)."""
     df = df.copy()
     is_atk = df["src_ip"] == ATTACKER_IP
     df["label"] = "benign"

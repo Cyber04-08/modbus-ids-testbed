@@ -75,8 +75,16 @@ def burst_filter_known(df: pd.DataFrame, pred, known=KNOWN_SENDERS) -> np.ndarra
     return (pred & ~from_known) | filtered
 
 
-def label_wide(df: pd.DataFrame) -> pd.DataFrame:
-    """Wide-attack ground truth by source IP: every frame from the sensor is an attack."""
+def label_wide(df: pd.DataFrame, manifest: Path) -> pd.DataFrame:
+    """Final wide-attack labels (Week 15): from the script's manifest by exact
+    bytes and send time, without the source IP (detectors/plant_labels.py)."""
+    from plant_labels import label_from_manifest
+    return label_from_manifest(df, manifest)
+
+
+def label_wide_by_ip(df: pd.DataFrame) -> pd.DataFrame:
+    """The original Week 13 labels: every frame from the sensor is an attack.
+    Kept for the comparison only (A6 feedback)."""
     df = df.copy()
     is_atk = df["src_ip"] == ATTACKER_IP
     df["label"] = np.where(is_atk, "wide", "benign")
@@ -222,7 +230,7 @@ def main() -> None:
     print(f"   PREDICTION 2 (filter changes recall by <= 1 request per set): {'HOLDS' if p2_ok else 'FAILS'}")
 
     # ---- W: the wide attack, the filter's blind spot --------------------------------
-    W = sessions("wide_[0-9]*.csv", lambda f: label_wide(_load(f)))
+    W = sessions("wide_[0-9]*.csv", lambda f: label_wide(_load(f), f.with_suffix(".json")))
     print(f"\n3) W: wide attack, {len(W)} sessions")
     if W:
         header = f"   {'sender seen as':<26}{'attacks':>8}{'raw':>9}{'filter':>9}{'known-only':>12}"
