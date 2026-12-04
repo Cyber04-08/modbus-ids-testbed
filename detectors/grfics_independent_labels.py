@@ -117,18 +117,27 @@ def run() -> pd.DataFrame:
 
 
 def main() -> None:
-    out = run()
-    pd.set_option("display.width", 200)
+    """python detectors/grfics_independent_labels.py [--saved]
+    --saved: re-show data/independent_labels_check.csv without recomputing."""
+    if "--saved" in sys.argv:
+        out = pd.read_csv(ROOT / "data" / "independent_labels_check.csv")
+    else:
+        out = run()
+    if "sensor_harmless_reads" not in out:
+        out["sensor_harmless_reads"] = 0
+    out["sensor_harmless_reads"] = out["sensor_harmless_reads"].fillna(0)
     g = out.groupby("set", sort=False).agg(
         sessions=("session", "count"), requests=("requests", "sum"),
-        planned=("planned", lambda s: pd.to_numeric(s, errors="coerce").sum()),
-        attacks_independent=("attacks_independent", "sum"), attacks_ip=("attacks_ip", "sum"),
-        only_independent=("only_independent", "sum"), only_ip=("only_ip", "sum"),
-        attacker_ip_unexplained=("attacker_ip_unexplained", "sum"),
-        matched_not_from_attacker=("matched_not_from_attacker", "sum"),
-        sensor_harmless_reads=("sensor_harmless_reads", "sum"),
-        sessions_agree=("agree", "sum"))
-    print(g.to_string())
+        independent=("attacks_independent", "sum"), by_ip=("attacks_ip", "sum"),
+        only_indep=("only_independent", "sum"), only_ip=("only_ip", "sum"),
+        unexplained=("attacker_ip_unexplained", "sum"),
+        to_plant_host=("matched_not_from_attacker", "sum"),
+        agree=("agree", "sum"))
+    print("Attacks found per set: by the attacker-side record (independent) vs by source IP (by_ip)")
+    print(g.astype(int).to_string())
+    print("  only_indep / only_ip: attacks one labeling finds and the other does not")
+    print("  unexplained: attacker-IP requests the record does not explain; to_plant_host: record")
+    print("  frames matched to a plant host's request; agree: sessions with full agreement")
     atk = out[out["set"] != "attack-free"]
     bad = atk[~atk["agree"] | (atk["attacker_ip_unexplained"] > 0) | (atk["matched_not_from_attacker"] > 0)]
     if len(bad):

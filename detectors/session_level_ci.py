@@ -150,26 +150,41 @@ def cic() -> None:
         "held-out benign capture; clusters = 5-min blocks")
 
 
+def show_table(out: pd.DataFrame, pattern: str | None = None) -> None:
+    """Compact view: one row per detector/setting/metric, rates in %."""
+    t = out if pattern is None else out[out["setting"].str.contains(pattern, regex=True)]
+    pct = lambda v: f"{100 * v:.2f}"
+    lines = [f"{'setting':<24}{'detector':<24}{'metric':<17}{'k/n':>14}{'sess':>5}{'rate %':>8}"
+             f"{'request-level CI':>17}{'session-level CI':>18}"]
+    for r in t.itertuples(index=False):
+        same = "  same in all" if r.all_sessions_same else ""
+        lines.append(f"{r.setting:<24}{r.detector[:23]:<24}{r.metric:<17}{f'{r.k}/{r.n}':>14}{r.sessions:>5}"
+                     f"{pct(r.rate):>8}{f'[{pct(r.request_wilson_lo)}, {pct(r.request_wilson_hi)}]':>17}"
+                     f"{f'[{pct(r.session_boot_lo)}, {pct(r.session_boot_hi)}]':>18}{same}")
+    print(chr(10).join(lines))
+
+
 def main() -> None:
-    testbed()
-    plant_w9_12()
-    plant_w13()
-    cic()
-    out = pd.DataFrame(rows)
-    out.to_csv(DATA / "session_level_ci.csv", index=False)
-    pd.set_option("display.width", 220)
-    show = out.copy()
-    for c in ("rate", "request_wilson_lo", "request_wilson_hi", "session_boot_lo", "session_boot_hi"):
-        show[c] = (100 * show[c]).round(2)
-    show["wilson_width"] = (show["request_wilson_hi"] - show["request_wilson_lo"]).round(2)
-    show["boot_width"] = (show["session_boot_hi"] - show["session_boot_lo"]).round(2)
-    print(show[["setting", "detector", "metric", "k", "n", "sessions", "sessions_with_event", "rate",
-                "request_wilson_lo", "request_wilson_hi", "session_boot_lo", "session_boot_hi",
-                "wilson_width", "boot_width", "all_sessions_same"]].to_string(index=False))
-    print("\nA point interval (boot_width 0) means every session gave the same result: the sessions")
-    print("repeated one scenario, so they say nothing about variation between scenarios. For zero")
-    print("counts the column p_session_with_event_upper gives the 95 % bound 1 - 0.05^(1/S).")
-    print(f"\n(rates in %) -> {DATA / 'session_level_ci.csv'}")
+    """python detectors/session_level_ci.py [--saved] [--show REGEX]
+    --saved: re-show data/session_level_ci.csv without recomputing.
+    --show:  only settings matching REGEX (e.g. 'cic|W13')."""
+    pattern = sys.argv[sys.argv.index("--show") + 1] if "--show" in sys.argv else None
+    if "--saved" in sys.argv:
+        out = pd.read_csv(DATA / "session_level_ci.csv")
+    else:
+        testbed()
+        plant_w9_12()
+        plant_w13()
+        cic()
+        out = pd.DataFrame(rows)
+        out.to_csv(DATA / "session_level_ci.csv", index=False)
+    show_table(out, pattern)
+    print()
+    print("'same in all': every session gave the same result, so the session-level interval is a")
+    print("point. On the testbed-official and plant sets that is because the sessions repeat one")
+    print("scenario; on the varied set it means no session had an event (or a miss). For 0 or n of n")
+    print("the 95 % bound on P(a new session has an event / a miss) is 1 - 0.05^(1/S): 26 % for S = 10.")
+    print(f"-> {DATA / 'session_level_ci.csv'}")
 
 
 if __name__ == "__main__":

@@ -691,7 +691,8 @@ unchanged).
   (e.g. testbed one-class SVM recall 13/14 in all 10 official runs; plant SVM
   recall 11/12 in all 10 sessions). That is not certainty: it shows the sessions
   repeat one scenario (the A5 comment), so they carry no information about
-  variation between scenarios. For those rows the report gives the number of
+  variation between scenarios. (On the varied set a point interval has a different
+  cause: every session had no event, e.g. no false alarm, although the sessions differ.) For those rows the report gives the number of
   sessions and, for zero counts, the one-sided 95 % bound on the chance that a new
   session has an event, 1 - 0.05^(1/S): 26 % for 10 sessions, 39 % for 6. Example:
   0 false alarms in 10 testbed sessions supports "a new session has a false alarm
