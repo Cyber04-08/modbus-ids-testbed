@@ -10,7 +10,7 @@ time, memory).
 - `testbed/` - the simulated/real PLC and client code (Phase 1)
 - `attacks/` - replay and injection attack scripts, timestamp-labeled (Phase 2)
 - `detectors/` - rule-based detector and ML anomaly detector (Phase 3)
-- `data/` - captured traffic and labeled datasets (gitignored; regenerate via scripts)
+- `data/` - captured traffic and labeled datasets (gitignored; the recorded data are published as release assets, see `docs/DATA.md`, or regenerate via scripts)
 - `docs/` - setup log and design notes
 
 ## Status
